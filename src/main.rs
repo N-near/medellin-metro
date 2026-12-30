@@ -59,13 +59,14 @@ fn run() -> Result<(), NetworkError> {
         } => {
             let route = network.shortest_path(&origin, &destination)?;
             for (position, station) in route.stations.iter().enumerate() {
-                if position > 0 {
-                    let previous = &route.stations[position - 1];
-                    if let Some(line) = transfer_line(previous, station) {
+                if position > 0 && position < route.stations.len() - 1 {
+                    let incoming_line = route.lines[position - 1];
+                    let outgoing_line = route.lines[position];
+                    if incoming_line != outgoing_line {
                         println!(
                             "  Transbordo en {} hacia línea {}",
-                            previous.name,
-                            line.label()
+                            station.name,
+                            outgoing_line.label()
                         );
                     }
                 }
@@ -113,15 +114,4 @@ fn line_labels(station: &Station) -> String {
         .map(|line| line.label())
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-fn transfer_line(previous: &Station, current: &Station) -> Option<Line> {
-    if previous.lines.len() < 2 || current.lines.len() != 1 {
-        return None;
-    }
-    current
-        .lines
-        .iter()
-        .copied()
-        .find(|line| previous.lines.contains(line))
 }

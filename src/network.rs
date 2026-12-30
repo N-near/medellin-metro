@@ -1,6 +1,6 @@
 //! Data loading, network validation, and shortest route search.
 
-use crate::model::{Line, Network, Route, Station};
+use crate::model::{Edge, Line, Network, Route, Station};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -139,12 +139,20 @@ impl Network {
         }
 
         let mut adjacency = vec![Vec::new(); stations.len()];
-        for indexes in line_stations.values() {
+        for (line, indexes) in &line_stations {
             for pair in indexes.windows(2) {
                 let first = pair[0];
                 let second = pair[1];
-                adjacency[first].push((second, EDGE_WEIGHT));
-                adjacency[second].push((first, EDGE_WEIGHT));
+                adjacency[first].push(Edge {
+                    to: second,
+                    line: *line,
+                    weight: EDGE_WEIGHT,
+                });
+                adjacency[second].push(Edge {
+                    to: first,
+                    line: *line,
+                    weight: EDGE_WEIGHT,
+                });
             }
         }
         Ok(Self {
@@ -202,30 +210,34 @@ impl Network {
                 break;
             }
             visited[current] = true;
-            for (neighbor, weight) in &self.adjacency[current] {
-                let candidate = distances[current].saturating_add(*weight);
-                if candidate < distances[*neighbor] {
-                    distances[*neighbor] = candidate;
-                    previous[*neighbor] = Some(current);
+            for edge in &self.adjacency[current] {
+                let candidate = distances[current].saturating_add(edge.weight);
+                if candidate < distances[edge.to] {
+                    distances[edge.to] = candidate;
+                    previous[edge.to] = Some((current, edge.line));
                 }
             }
         }
 
         let mut indexes = vec![goal];
+        let mut route_lines = Vec::new();
         let mut current = goal;
         while current != start {
-            let Some(parent) = previous[current] else {
+            let Some((parent, line)) = previous[current] else {
                 return Err(NetworkError::StationNotFound(destination.to_owned()));
             };
+            route_lines.push(line);
             indexes.push(parent);
             current = parent;
         }
         indexes.reverse();
+        route_lines.reverse();
         Ok(Route {
             stations: indexes
                 .into_iter()
                 .map(|index| self.stations[index].clone())
                 .collect(),
+            lines: route_lines,
             total_weight: distances[goal],
         })
     }
