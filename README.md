@@ -23,3 +23,13 @@ cargo test
 ```
 
 Version 1 covers lines A and B, including the transfer at San Antonio. Cable, tram, and BRT services are outside its scope.
+
+## Data and map
+
+Station names and line order are stored in `data/metro.toml` as factual data.
+The official map image is not included in this repository; see the Metro de
+Medellín website for the official map.
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.

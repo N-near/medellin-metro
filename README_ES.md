@@ -23,3 +23,12 @@ cargo test
 ```
 
 La versión 1 cubre las líneas A y B, incluido el transbordo en San Antonio. Cable, tranvía y BRT están fuera del alcance.
+
+## Datos y mapa
+
+Los nombres de estaciones y el orden de las líneas están en `data/metro.toml` como datos factuales.
+El mapa oficial no se incluye en este repositorio; consulta la web de Metro de Medellín para el mapa oficial.
+
+## Licencia
+
+Licenciado bajo Apache License, Version 2.0. Ver [LICENSE](LICENSE) para más detalles.
