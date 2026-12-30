@@ -13,6 +13,10 @@ cargo run -- route "Universidad" "San Javier"
 
 The network data and line order are stored in `data/metro.toml`.
 
+## Interactive TUI
+
+Run `cargo run` or `cargo run -- tui` to open the terminal interface. Use `Tab` or `←/→` to switch between the origin and destination panels, `↑/↓` to choose a station, and `Enter` to confirm it. Press `q` or `Esc` to exit. The `list`, `line`, and `route` CLI commands remain available.
+
 ## Development
 
 ```text

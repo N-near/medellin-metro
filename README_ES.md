@@ -13,6 +13,10 @@ cargo run -- route "Universidad" "San Javier"
 
 Los datos de la red y el orden de las líneas están en `data/metro.toml`.
 
+## Interfaz interactiva
+
+Ejecuta `cargo run` o `cargo run -- tui` para abrir la interfaz de terminal. Usa `Tab` o `←/→` para cambiar entre los paneles de origen y destino, `↑/↓` para elegir estación y `Enter` para confirmarla. Pulsa `q` o `Esc` para salir. Los comandos CLI `list`, `line` y `route` siguen disponibles.
+
 ## Desarrollo
 
 ```text

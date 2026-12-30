@@ -1,0 +1,505 @@
+//! Interactive terminal interface and terminal-independent selection state.
+
+use crate::model::{Network, Route};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use crossterm::execute;
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use ratatui::backend::CrosstermBackend;
+use ratatui::layout::{Constraint, Direction, Layout};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line as TextLine, Span};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::{Frame, Terminal};
+use std::io;
+use std::sync::Arc;
+
+/// Identifies the station selector that currently receives keyboard input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PanelFocus {
+    /// The origin station selector.
+    Origin,
+    /// The destination station selector.
+    Destination,
+}
+
+/// Holds selectable station indexes and the last calculated route.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TuiState {
+    focus: PanelFocus,
+    origin_cursor: usize,
+    destination_cursor: usize,
+    origin: Option<usize>,
+    destination: Option<usize>,
+    route: Option<Route>,
+    status: Option<String>,
+    station_count: usize,
+}
+
+impl TuiState {
+    /// Creates a selection state for the given number of network stations.
+    pub fn new(station_count: usize) -> Self {
+        Self {
+            focus: PanelFocus::Origin,
+            origin_cursor: 0,
+            destination_cursor: 0,
+            origin: None,
+            destination: None,
+            route: None,
+            status: None,
+            station_count,
+        }
+    }
+
+    /// Returns the panel currently controlled by the arrow keys.
+    pub const fn focus(&self) -> PanelFocus {
+        self.focus
+    }
+
+    /// Returns the highlighted station index in the focused panel.
+    pub const fn selected_index(&self) -> usize {
+        match self.focus {
+            PanelFocus::Origin => self.origin_cursor,
+            PanelFocus::Destination => self.destination_cursor,
+        }
+    }
+
+    /// Returns the highlighted station index in the origin panel.
+    pub const fn origin_cursor(&self) -> usize {
+        self.origin_cursor
+    }
+
+    /// Returns the highlighted station index in the destination panel.
+    pub const fn destination_cursor(&self) -> usize {
+        self.destination_cursor
+    }
+
+    /// Returns the confirmed origin station index, if selected.
+    pub const fn origin(&self) -> Option<usize> {
+        self.origin
+    }
+
+    /// Returns the confirmed destination station index, if selected.
+    pub const fn destination(&self) -> Option<usize> {
+        self.destination
+    }
+
+    /// Returns the calculated route, if both endpoints were confirmed successfully.
+    pub fn route(&self) -> Option<&Route> {
+        self.route.as_ref()
+    }
+
+    /// Returns the current status or route error message.
+    pub fn status(&self) -> Option<&str> {
+        self.status.as_deref()
+    }
+
+    /// Switches keyboard focus to the other station selector.
+    pub fn toggle_focus(&mut self) {
+        self.focus = match self.focus {
+            PanelFocus::Origin => PanelFocus::Destination,
+            PanelFocus::Destination => PanelFocus::Origin,
+        };
+    }
+
+    /// Moves the focused selector by a signed number of rows, clamped to the station list.
+    pub fn move_selection(&mut self, delta: isize) {
+        if self.station_count == 0 {
+            return;
+        }
+        let cursor = match self.focus {
+            PanelFocus::Origin => &mut self.origin_cursor,
+            PanelFocus::Destination => &mut self.destination_cursor,
+        };
+        *cursor = if delta.is_negative() {
+            cursor.saturating_sub(delta.unsigned_abs())
+        } else {
+            cursor
+                .saturating_add(delta as usize)
+                .min(self.station_count - 1)
+        };
+        self.route = None;
+        self.status = None;
+    }
+
+    /// Confirms the highlighted station as an endpoint and calculates the route when possible.
+    pub fn confirm_selection(&mut self, network: &Network) {
+        let selected = self.selected_index();
+        let Some(station) = network.stations.get(selected) else {
+            self.route = None;
+            self.status = Some("Selección de estación no válida".to_owned());
+            return;
+        };
+        match self.focus {
+            PanelFocus::Origin => {
+                self.origin = Some(selected);
+                self.status = Some(format!("Origen: {}", station.name));
+            }
+            PanelFocus::Destination => {
+                self.destination = Some(selected);
+                self.status = Some(format!("Destino: {}", station.name));
+            }
+        }
+        self.calculate_route(network);
+    }
+
+    /// Calculates the route for confirmed endpoints and stores any network error as status.
+    pub fn calculate_route(&mut self, network: &Network) {
+        let (Some(origin), Some(destination)) = (self.origin, self.destination) else {
+            self.route = None;
+            return;
+        };
+        let (Some(origin_name), Some(destination_name)) = (
+            network
+                .stations
+                .get(origin)
+                .map(|station| station.name.as_str()),
+            network
+                .stations
+                .get(destination)
+                .map(|station| station.name.as_str()),
+        ) else {
+            self.route = None;
+            self.status = Some("Selección de estación no válida".to_owned());
+            return;
+        };
+        match network.shortest_path(origin_name, destination_name) {
+            Ok(route) => {
+                self.route = Some(route);
+                self.status = None;
+            }
+            Err(error) => {
+                self.route = None;
+                self.status = Some(error.to_string());
+            }
+        }
+    }
+}
+
+/// Enters the alternate screen, runs the interactive selector, and restores the terminal.
+///
+/// # Errors
+/// Returns terminal I/O errors encountered while setting up, drawing, or reading events.
+pub fn run(network: &Network) -> io::Result<()> {
+    let guard = TerminalGuard::enter()?;
+    let previous_hook = Arc::new(std::panic::take_hook());
+    let panic_hook = Arc::clone(&previous_hook);
+    std::panic::set_hook(Box::new(move |panic_info| {
+        restore_terminal();
+        panic_hook(panic_info);
+    }));
+
+    let result = run_loop(network);
+    std::panic::set_hook(Box::new(move |panic_info| previous_hook(panic_info)));
+    drop(guard);
+    result
+}
+
+/// Processes terminal input and redraws the interface until the user exits.
+fn run_loop(network: &Network) -> io::Result<()> {
+    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let mut state = TuiState::new(network.stations.len());
+    loop {
+        terminal.draw(|frame| draw(frame, network, &state))?;
+        if let Event::Key(key) = event::read()? {
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Esc => break,
+                KeyCode::Tab | KeyCode::Left | KeyCode::Right => state.toggle_focus(),
+                KeyCode::Up => state.move_selection(-1),
+                KeyCode::Down => state.move_selection(1),
+                KeyCode::Enter => state.confirm_selection(network),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Draws the application title, selectors, route, and keyboard status.
+fn draw(frame: &mut Frame<'_>, network: &Network, state: &TuiState) {
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(6),
+            Constraint::Length(7),
+            Constraint::Length(2),
+        ])
+        .split(frame.area());
+    let title = Paragraph::new("Medellín Metro — Líneas A y B")
+        .style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
+        .block(Block::default().borders(Borders::ALL));
+    frame.render_widget(title, sections[0]);
+
+    let selector_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(sections[1]);
+    draw_station_list(
+        frame,
+        network,
+        state,
+        PanelFocus::Origin,
+        "Origen",
+        selector_chunks[0],
+    );
+    draw_station_list(
+        frame,
+        network,
+        state,
+        PanelFocus::Destination,
+        "Destino",
+        selector_chunks[1],
+    );
+    draw_route(frame, network, state, sections[2]);
+
+    let footer = state
+        .status()
+        .unwrap_or("Tab o ←/→: cambiar panel · ↑/↓: mover · Enter: confirmar · q/Esc: salir");
+    frame.render_widget(Paragraph::new(footer), sections[3]);
+}
+
+/// Draws one station selector and its current cursor and confirmed endpoint.
+fn draw_station_list(
+    frame: &mut Frame<'_>,
+    network: &Network,
+    state: &TuiState,
+    panel: PanelFocus,
+    label: &str,
+    area: ratatui::layout::Rect,
+) {
+    let cursor = match panel {
+        PanelFocus::Origin => state.origin_cursor(),
+        PanelFocus::Destination => state.destination_cursor(),
+    };
+    let confirmed = match panel {
+        PanelFocus::Origin => state.origin(),
+        PanelFocus::Destination => state.destination(),
+    };
+    let items: Vec<ListItem<'_>> = network
+        .stations
+        .iter()
+        .enumerate()
+        .map(|(index, station)| {
+            let marker = if confirmed == Some(index) {
+                "✓ "
+            } else {
+                "  "
+            };
+            ListItem::new(format!("{marker}{}", station.name))
+        })
+        .collect();
+    let focused = state.focus() == panel;
+    let border_style = if focused {
+        Style::default().fg(Color::Yellow)
+    } else {
+        Style::default()
+    };
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .title(label)
+                .borders(Borders::ALL)
+                .border_style(border_style),
+        )
+        .highlight_style(Style::default().bg(Color::Blue).fg(Color::White));
+    let mut list_state = ListState::default();
+    list_state.select(Some(cursor));
+    frame.render_stateful_widget(list, area, &mut list_state);
+}
+
+/// Draws the calculated route with line changes highlighted.
+fn draw_route(
+    frame: &mut Frame<'_>,
+    network: &Network,
+    state: &TuiState,
+    area: ratatui::layout::Rect,
+) {
+    let block = Block::default().title("Ruta").borders(Borders::ALL);
+    let content = if let Some(route) = state.route() {
+        let mut spans = Vec::new();
+        for (index, station) in route.stations.iter().enumerate() {
+            if index > 0 {
+                spans.push(Span::raw(" → "));
+            }
+            if index > 0
+                && index < route.lines.len()
+                && route.lines[index - 1] != route.lines[index]
+            {
+                spans.push(Span::styled(
+                    format!(
+                        "[Transbordo en {} hacia {}] ",
+                        station.name,
+                        route.lines[index].label()
+                    ),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            spans.push(Span::raw(station.name.clone()));
+        }
+        let mut lines = vec![TextLine::from(spans)];
+        lines.push(TextLine::from(format!(
+            "Total: {} estaciones, {} minutos estimados",
+            route.stations.len(),
+            route.total_weight
+        )));
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: true })
+    } else {
+        let origin_name = state
+            .origin()
+            .and_then(|index| network.stations.get(index))
+            .map(|station| station.name.as_str());
+        let destination_name = state
+            .destination()
+            .and_then(|index| network.stations.get(index))
+            .map(|station| station.name.as_str());
+        let message = match (origin_name, destination_name) {
+            (Some(origin), Some(destination)) => {
+                format!("Calculando ruta: {origin} → {destination}")
+            }
+            _ => "Selecciona el origen y el destino con Enter".to_owned(),
+        };
+        Paragraph::new(message)
+            .block(block)
+            .wrap(Wrap { trim: true })
+    };
+    frame.render_widget(content, area);
+}
+
+/// Restores terminal modes when the TUI exits or unwinds.
+struct TerminalGuard;
+
+impl TerminalGuard {
+    /// Enables raw mode and enters the alternate screen.
+    fn enter() -> io::Result<Self> {
+        enable_raw_mode()?;
+        if let Err(error) = execute!(io::stdout(), EnterAlternateScreen) {
+            let _ = disable_raw_mode();
+            return Err(error);
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for TerminalGuard {
+    /// Restores terminal settings when the guard leaves scope.
+    fn drop(&mut self) {
+        restore_terminal();
+    }
+}
+
+/// Disables raw mode and leaves the alternate screen, ignoring cleanup errors.
+fn restore_terminal() {
+    let _ = disable_raw_mode();
+    let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Line;
+
+    fn network() -> Network {
+        Network::load(concat!(env!("CARGO_MANIFEST_DIR"), "/data/metro.toml"))
+            .unwrap_or_else(|error| panic!("network data should load: {error}"))
+    }
+
+    #[test]
+    fn focus_switches_between_station_selectors() {
+        let mut state = TuiState::new(3);
+        assert_eq!(state.focus(), PanelFocus::Origin);
+        state.toggle_focus();
+        assert_eq!(state.focus(), PanelFocus::Destination);
+    }
+
+    #[test]
+    fn movement_is_clamped_to_station_list() {
+        let mut state = TuiState::new(3);
+        state.move_selection(-1);
+        assert_eq!(state.origin_cursor(), 0);
+        state.move_selection(20);
+        assert_eq!(state.origin_cursor(), 2);
+    }
+
+    #[test]
+    fn confirming_both_endpoints_calculates_route() {
+        let network = network();
+        let mut state = TuiState::new(network.stations.len());
+        state.move_selection(6);
+        state.confirm_selection(&network);
+        state.toggle_focus();
+        state.move_selection(25);
+        state.confirm_selection(&network);
+        let route = state
+            .route()
+            .expect("confirmed endpoints should have a route");
+        assert_eq!(
+            route.stations.first().map(|station| station.name.as_str()),
+            Some("Universidad")
+        );
+        assert_eq!(
+            route.stations.last().map(|station| station.name.as_str()),
+            Some("San Javier")
+        );
+    }
+
+    #[test]
+    fn confirming_same_station_returns_a_one_stop_route() {
+        let network = network();
+        let san_antonio = network
+            .find_station("San Antonio")
+            .expect("station should exist");
+        let mut state = TuiState::new(network.stations.len());
+        state.move_selection(san_antonio as isize);
+        state.confirm_selection(&network);
+        state.toggle_focus();
+        state.move_selection(san_antonio as isize);
+        state.confirm_selection(&network);
+        assert_eq!(state.route().map(|route| route.stations.len()), Some(1));
+    }
+
+    #[test]
+    fn confirmed_route_uses_network_line_transfers() {
+        let network = network();
+        let mut state = TuiState::new(network.stations.len());
+        let origin = network
+            .find_station("Universidad")
+            .expect("station should exist");
+        let destination = network
+            .find_station("San Javier")
+            .expect("station should exist");
+        state.move_selection(origin as isize);
+        state.confirm_selection(&network);
+        state.toggle_focus();
+        state.move_selection(destination as isize);
+        state.confirm_selection(&network);
+        let route = state.route().expect("route should be available");
+        assert_eq!(
+            route.lines.iter().filter(|line| **line == Line::B).count(),
+            6
+        );
+    }
+
+    #[test]
+    fn unavailable_route_is_reported_in_state() {
+        let data = "[[stations]]\nid='first'\nname='First'\nlines=['A']\n[[stations]]\nid='second'\nname='Second'\nlines=['B']\n[lines]\nA=['first']\nB=['second']\n";
+        let network = Network::from_toml_str(data).expect("independent lines should be valid");
+        let mut state = TuiState::new(network.stations.len());
+        state.confirm_selection(&network);
+        state.toggle_focus();
+        state.move_selection(1);
+        state.confirm_selection(&network);
+        assert!(state.route().is_none());
+        assert!(state.status().is_some());
+    }
+}

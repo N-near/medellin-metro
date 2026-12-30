@@ -3,6 +3,8 @@
 use clap::{Parser, Subcommand};
 use medellin_metro::model::{Line, Network, Station};
 use medellin_metro::network::NetworkError;
+use medellin_metro::tui;
+use std::error::Error;
 use std::process::ExitCode;
 
 const DATA_PATH: &str = "data/metro.toml";
@@ -15,11 +17,13 @@ const DATA_PATH: &str = "data/metro.toml";
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Abre el selector interactivo de estaciones.
+    Tui,
     /// Lista todas las estaciones.
     List,
     /// Muestra las estaciones de una línea en orden.
@@ -38,10 +42,27 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), NetworkError> {
+/// Parses arguments and dispatches to the TUI or a command-line operation.
+fn run() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
-    let network = Network::load(DATA_PATH)?;
     match cli.command {
+        None | Some(Command::Tui) => {
+            let network = Network::load(DATA_PATH)?;
+            tui::run(&network)?;
+            Ok(())
+        }
+        Some(command) => {
+            let network = Network::load(DATA_PATH)?;
+            run_cli(command, &network)?;
+            Ok(())
+        }
+    }
+}
+
+/// Executes a non-interactive command using the loaded network.
+fn run_cli(command: Command, network: &Network) -> Result<(), NetworkError> {
+    match command {
+        Command::Tui => {}
         Command::List => {
             for station in &network.stations {
                 print_station(station);
@@ -59,6 +80,12 @@ fn run() -> Result<(), NetworkError> {
         } => {
             let route = network.shortest_path(&origin, &destination)?;
             for (position, station) in route.stations.iter().enumerate() {
+                println!(
+                    "{}. {} ({})",
+                    position + 1,
+                    station.name,
+                    line_labels(station)
+                );
                 if position > 0 && position < route.stations.len() - 1 {
                     let incoming_line = route.lines[position - 1];
                     let outgoing_line = route.lines[position];
@@ -70,12 +97,6 @@ fn run() -> Result<(), NetworkError> {
                         );
                     }
                 }
-                println!(
-                    "{}. {} ({})",
-                    position + 1,
-                    station.name,
-                    line_labels(station)
-                );
             }
             println!(
                 "Total: {} estaciones, {} minutos estimados",
