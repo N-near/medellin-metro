@@ -1,6 +1,8 @@
 # medellin-metro
 
-A Rust command-line tool for listing stations and planning routes on Medellín Metro lines A and B. Adjacent stations in each configured line are connected bidirectionally, with an estimated travel weight of two minutes per segment.
+![medellin-metro TUI](assets/tui.png)
+
+A small Rust tool for the Medellín Metro — terminal UI and CLI to list stations and plan routes on lines A and B. Adjacent stations on each line are connected in both directions, with an estimated weight of two minutes per segment.
 
 ## Usage
 

@@ -1,6 +1,8 @@
 # medellin-metro
 
-Herramienta de línea de comandos en Rust para consultar estaciones y planear rutas en las líneas A y B del Metro de Medellín. Las estaciones adyacentes de cada línea se conectan en ambos sentidos, con un peso estimado de dos minutos por tramo.
+![medellin-metro TUI](assets/tui.png)
+
+Una pequeña herramienta en Rust para el Metro de Medellín — interfaz de terminal (TUI) y CLI para consultar estaciones y planear rutas en las líneas A y B. Las estaciones adyacentes de cada línea se conectan en ambos sentidos, con un peso estimado de dos minutos por tramo.
 
 ## Uso
 
