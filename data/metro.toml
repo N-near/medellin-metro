@@ -1,0 +1,135 @@
+# Each adjacent pair in a line's station list forms an undirected edge of weight 1.
+
+[[stations]]
+id = "niquia"
+name = "Niquía"
+lines = ["A"]
+
+[[stations]]
+id = "bello"
+name = "Bello"
+lines = ["A"]
+
+[[stations]]
+id = "madera"
+name = "Madera"
+lines = ["A"]
+
+[[stations]]
+id = "acevedo"
+name = "Acevedo"
+lines = ["A"]
+
+[[stations]]
+id = "tricentenario"
+name = "Tricentenario"
+lines = ["A"]
+
+[[stations]]
+id = "caribe"
+name = "Caribe"
+lines = ["A"]
+
+[[stations]]
+id = "universidad"
+name = "Universidad"
+lines = ["A"]
+
+[[stations]]
+id = "hospital"
+name = "Hospital"
+lines = ["A"]
+
+[[stations]]
+id = "prado"
+name = "Prado"
+lines = ["A"]
+
+[[stations]]
+id = "parque_berrio"
+name = "Parque Berrío"
+lines = ["A"]
+
+[[stations]]
+id = "san_antonio"
+name = "San Antonio"
+lines = ["A", "B"]
+
+[[stations]]
+id = "exposiciones"
+name = "Exposiciones"
+lines = ["A"]
+
+[[stations]]
+id = "industriales"
+name = "Industriales"
+lines = ["A"]
+
+[[stations]]
+id = "poblado"
+name = "Poblado"
+lines = ["A"]
+
+[[stations]]
+id = "aguacatala"
+name = "Aguacatala"
+lines = ["A"]
+
+[[stations]]
+id = "ayura"
+name = "Ayurá"
+lines = ["A"]
+
+[[stations]]
+id = "envigado"
+name = "Envigado"
+lines = ["A"]
+
+[[stations]]
+id = "itagui"
+name = "Itagüí"
+lines = ["A"]
+
+[[stations]]
+id = "sabaneta"
+name = "Sabaneta"
+lines = ["A"]
+
+[[stations]]
+id = "la_estrella"
+name = "La Estrella"
+lines = ["A"]
+
+[[stations]]
+id = "cisneros"
+name = "Cisneros"
+lines = ["B"]
+
+[[stations]]
+id = "suramericana"
+name = "Suramericana"
+lines = ["B"]
+
+[[stations]]
+id = "estadio"
+name = "Estadio"
+lines = ["B"]
+
+[[stations]]
+id = "floresta"
+name = "Floresta"
+lines = ["B"]
+
+[[stations]]
+id = "santa_lucia"
+name = "Santa Lucía"
+lines = ["B"]
+
+[[stations]]
+id = "san_javier"
+name = "San Javier"
+lines = ["B"]
+
+[lines]
+A = ["niquia", "bello", "madera", "acevedo", "tricentenario", "caribe", "universidad", "hospital", "prado", "parque_berrio", "san_antonio", "exposiciones", "industriales", "poblado", "aguacatala", "ayura", "envigado", "itagui", "sabaneta", "la_estrella"]
+B = ["san_antonio", "cisneros", "suramericana", "estadio", "floresta", "santa_lucia", "san_javier"]

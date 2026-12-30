@@ -1,0 +1,32 @@
+# Rust / Cargo
+/target/
+Cargo.lock.bak
+**/*.rs.bk
+*.pdb
+*.rlib
+*.rmeta
+
+# Binarios / builds locales
+/medellin-metro
+/debug/
+/release/
+
+# Salidas de pruebas locales
+/out/
+/tmp/
+/coverage/
+
+# Temporales y editores
+*.tmp
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Secretos y configuración local (por si acaso)
+.env
+.env.*
+*.secret
