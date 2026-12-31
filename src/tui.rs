@@ -3,8 +3,8 @@
 use crate::audio::{AudioPlayer, AudioSequence};
 use crate::model::{Network, Route};
 use crate::train::{
-    adjust_train_speed, render_train, render_train_wrapped, train_progress, TRAIN_HEIGHT,
-    TRAIN_WIDTH,
+    adjust_train_speed, interpolate_segment_progress, render_train, render_train_wrapped,
+    train_progress, TRAIN_HEIGHT, TRAIN_WIDTH, VISUAL_SEGMENT_SECONDS,
 };
 use crate::trip::{Trip, TripStatus};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -235,6 +235,21 @@ fn run_loop(network: &Network) -> io::Result<()> {
         if audio_enabled {
             audio_player.pump();
         }
+        let frame_progress = trip.as_ref().map_or(0.0, |active| {
+            let fractional_seconds = if active.auto && active.status() == TripStatus::Running {
+                std::time::Instant::now()
+                    .duration_since(auto_elapsed)
+                    .as_secs_f64()
+                    .min(1.0)
+            } else {
+                0.0
+            };
+            interpolate_segment_progress(
+                active.segment_progress(),
+                fractional_seconds,
+                VISUAL_SEGMENT_SECONDS,
+            )
+        });
         terminal.draw(|frame| {
             draw(
                 frame,
@@ -243,6 +258,7 @@ fn run_loop(network: &Network) -> io::Result<()> {
                 trip.as_ref(),
                 audio_enabled,
                 train_speed,
+                frame_progress,
             )
         })?;
         if trip
@@ -378,6 +394,7 @@ fn draw(
     trip: Option<&Trip>,
     audio_enabled: bool,
     train_speed: f32,
+    frame_progress: f64,
 ) {
     let show_train = trip.is_some() && frame.area().height >= 19 && frame.area().width >= 5;
     let full_train = show_train && frame.area().width >= TRAIN_WIDTH && frame.area().height >= 27;
@@ -435,7 +452,7 @@ fn draw(
     let footer_index = panel_index + 1;
     if let Some(trip) = trip {
         if show_train {
-            let progress = train_progress(trip.status(), trip.segment_progress(), train_speed);
+            let progress = train_progress(trip.status(), frame_progress, train_speed);
             let rows = if trip.status() == TripStatus::Running {
                 render_train_wrapped(progress, sections[2].width, sections[2].height)
             } else {

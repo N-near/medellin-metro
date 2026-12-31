@@ -16,6 +16,8 @@ pub const MAX_TRAIN_SPEED: f32 = 8.0;
 /// Visual train speed adjustment applied by each key press.
 pub const TRAIN_SPEED_STEP: f32 = 0.25;
 const ACCELERATION_END: f64 = 0.22;
+/// Default segment duration used only for subsecond visual interpolation.
+pub const VISUAL_SEGMENT_SECONDS: f64 = 120.0;
 
 /// Renders the train at a normalized route progress without accessing the terminal.
 ///
@@ -32,7 +34,7 @@ pub fn render_train(progress: f64, width: u16, height: u16) -> Vec<String> {
         let train_width = usize::from(TRAIN_WIDTH);
         let offset = position(progress, full_width - train_width);
         let mut rows = Vec::with_capacity(usize::from(TRAIN_HEIGHT));
-        for art_line in TRAIN_ART.lines() {
+        for art_line in aligned_train_art() {
             let mut rendered = format!("{}{}", " ".repeat(offset), art_line);
             rendered.push_str(&" ".repeat(full_width - offset - art_line.len()));
             rows.push(rendered);
@@ -72,8 +74,8 @@ pub fn render_train_wrapped(progress: f64, width: u16, height: u16) -> Vec<Strin
     let offset = ((progress.max(0.0) * viewport_width as f64) as usize) % viewport_width;
     let full_art_fits = width >= TRAIN_WIDTH && height >= TRAIN_HEIGHT;
     if full_art_fits {
-        let mut rows: Vec<String> = TRAIN_ART
-            .lines()
+        let mut rows: Vec<String> = aligned_train_art()
+            .iter()
             .map(|line| wrap_line(line, viewport_width, offset))
             .collect();
         let mut track = vec!['─'; viewport_width];
@@ -86,6 +88,14 @@ pub fn render_train_wrapped(progress: f64, width: u16, height: u16) -> Vec<Strin
     } else {
         Vec::new()
     }
+}
+
+/// Pads each bundled art row to the common train width for aligned rendering.
+fn aligned_train_art() -> Vec<String> {
+    TRAIN_ART
+        .lines()
+        .map(|line| format!("{line:<width$}", width = usize::from(TRAIN_WIDTH)))
+        .collect()
 }
 
 /// Returns the visual speed multiplier, ramping during the first 22% of a segment.
@@ -104,6 +114,20 @@ pub fn train_progress(status: TripStatus, segment_progress: f64, train_speed: f3
         TripStatus::Dwelling | TripStatus::Transfer => 0.0,
         TripStatus::Arrived => 1.0,
     }
+}
+
+/// Adds fractional time since the last whole-second trip tick for smoother drawing.
+pub fn interpolate_segment_progress(
+    segment_progress: f64,
+    fractional_seconds: f64,
+    segment_duration_seconds: f64,
+) -> f64 {
+    if segment_duration_seconds <= 0.0 {
+        return segment_progress.clamp(0.0, 1.0);
+    }
+    (segment_progress.clamp(0.0, 1.0)
+        + fractional_seconds.clamp(0.0, 1.0) / segment_duration_seconds)
+        .clamp(0.0, 1.0)
 }
 
 /// Adds a line of ASCII or Unicode characters to a fixed width with circular wrapping.
@@ -139,6 +163,20 @@ mod tests {
         let rows = render_train(0.0, 100, TRAIN_HEIGHT);
         assert_eq!(rows.len(), usize::from(TRAIN_HEIGHT));
         assert_eq!(first_train_column(&rows[0]), Some(0));
+        assert!(rows.iter().all(|row| row.chars().count() == 100));
+    }
+
+    #[test]
+    fn full_train_fits_exactly_at_its_declared_width() {
+        let rows = render_train_wrapped(0.5, TRAIN_WIDTH, TRAIN_HEIGHT);
+        assert_eq!(rows.len(), usize::from(TRAIN_HEIGHT));
+        assert!(rows
+            .iter()
+            .all(|row| row.chars().count() == usize::from(TRAIN_WIDTH)));
+        assert_eq!(
+            aligned_train_art().iter().map(String::len).max(),
+            Some(usize::from(TRAIN_WIDTH))
+        );
     }
 
     #[test]
@@ -165,6 +203,13 @@ mod tests {
     #[test]
     fn full_art_falls_back_to_compact_when_height_is_short() {
         assert_eq!(render_train(0.5, TRAIN_WIDTH, 8).len(), 1);
+    }
+
+    #[test]
+    fn width_just_below_full_art_uses_compact_train() {
+        let rows = render_train(0.5, TRAIN_WIDTH - 1, TRAIN_HEIGHT);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].contains(COMPACT_TRAIN));
     }
 
     #[test]
@@ -259,5 +304,13 @@ mod tests {
         assert_eq!(adjust_train_speed(MAX_TRAIN_SPEED, true), MAX_TRAIN_SPEED);
         assert_eq!(adjust_train_speed(MIN_TRAIN_SPEED, false), MIN_TRAIN_SPEED);
         assert_eq!(adjust_train_speed(0.0, false), MIN_TRAIN_SPEED);
+    }
+
+    #[test]
+    fn fractional_progress_moves_between_whole_second_ticks() {
+        let before = interpolate_segment_progress(0.5, 0.0, VISUAL_SEGMENT_SECONDS);
+        let between = interpolate_segment_progress(0.5, 0.5, VISUAL_SEGMENT_SECONDS);
+        assert!(between > before);
+        assert!((between - (0.5 + 0.5 / 120.0)).abs() < 0.000_001);
     }
 }
