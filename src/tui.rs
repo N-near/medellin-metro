@@ -2,6 +2,10 @@
 
 use crate::audio::{AudioPlayer, AudioSequence};
 use crate::model::{Network, Route};
+use crate::train::{
+    adjust_train_speed, render_train, render_train_wrapped, train_progress, TRAIN_HEIGHT,
+    TRAIN_WIDTH,
+};
 use crate::trip::{Trip, TripStatus};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::execute;
@@ -216,6 +220,7 @@ fn run_loop(network: &Network) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut state = TuiState::new(network.stations.len());
     let mut trip: Option<Trip> = None;
+    let mut train_speed = 1.0_f32;
     let mut audio_enabled = true;
     let mut audio_sequence = AudioSequence::new();
     let mut audio_player = AudioPlayer::default();
@@ -230,7 +235,16 @@ fn run_loop(network: &Network) -> io::Result<()> {
         if audio_enabled {
             audio_player.pump();
         }
-        terminal.draw(|frame| draw(frame, network, &state, trip.as_ref(), audio_enabled))?;
+        terminal.draw(|frame| {
+            draw(
+                frame,
+                network,
+                &state,
+                trip.as_ref(),
+                audio_enabled,
+                train_speed,
+            )
+        })?;
         if trip
             .as_ref()
             .is_some_and(|trip| trip.auto && trip.status() != TripStatus::Arrived)
@@ -257,6 +271,12 @@ fn run_loop(network: &Network) -> io::Result<()> {
                                 if !audio_enabled {
                                     audio_player.stop();
                                 }
+                            }
+                            KeyCode::Char('+' | '=') => {
+                                train_speed = adjust_train_speed(train_speed, true);
+                            }
+                            KeyCode::Char('-' | '_') => {
+                                train_speed = adjust_train_speed(train_speed, false);
                             }
                             KeyCode::Char('r' | 'R') => {
                                 if let Some(active) = trip.as_mut() {
@@ -309,6 +329,12 @@ fn run_loop(network: &Network) -> io::Result<()> {
                         audio_player.stop();
                     }
                 }
+                KeyCode::Char('+' | '=') if trip.is_some() => {
+                    train_speed = adjust_train_speed(train_speed, true);
+                }
+                KeyCode::Char('-' | '_') if trip.is_some() => {
+                    train_speed = adjust_train_speed(train_speed, false);
+                }
                 KeyCode::Char('t') if trip.is_some() => {
                     if let Some(active) = trip.as_mut() {
                         active.auto = !active.auto;
@@ -351,15 +377,30 @@ fn draw(
     state: &TuiState,
     trip: Option<&Trip>,
     audio_enabled: bool,
+    train_speed: f32,
 ) {
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
+    let show_train = trip.is_some() && frame.area().height >= 19 && frame.area().width >= 5;
+    let full_train = show_train && frame.area().width >= TRAIN_WIDTH && frame.area().height >= 27;
+    let train_height = if full_train { TRAIN_HEIGHT } else { 1 };
+    let constraints = if show_train {
+        vec![
+            Constraint::Length(3),
+            Constraint::Min(6),
+            Constraint::Length(train_height),
+            Constraint::Length(7),
+            Constraint::Length(2),
+        ]
+    } else {
+        vec![
             Constraint::Length(3),
             Constraint::Min(6),
             Constraint::Length(7),
             Constraint::Length(2),
-        ])
+        ]
+    };
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
         .split(frame.area());
     let title = Paragraph::new("Medellín Metro — Líneas A y B")
         .style(
@@ -390,10 +431,21 @@ fn draw(
         "Destino",
         selector_chunks[1],
     );
+    let panel_index = if show_train { 3 } else { 2 };
+    let footer_index = panel_index + 1;
     if let Some(trip) = trip {
-        draw_trip(frame, trip, sections[2]);
+        if show_train {
+            let progress = train_progress(trip.status(), trip.segment_progress(), train_speed);
+            let rows = if trip.status() == TripStatus::Running {
+                render_train_wrapped(progress, sections[2].width, sections[2].height)
+            } else {
+                render_train(progress, sections[2].width, sections[2].height)
+            };
+            frame.render_widget(Paragraph::new(rows.join("\n")), sections[2]);
+        }
+        draw_trip(frame, trip, sections[panel_index]);
     } else {
-        draw_route(frame, network, state, sections[2]);
+        draw_route(frame, network, state, sections[panel_index]);
     }
 
     let trip_status = trip.and_then(|active| {
@@ -409,9 +461,18 @@ fn draw(
     } else {
         "Audio: silenciado"
     };
+    let mut speed_label = format!("{train_speed:.2}");
+    if speed_label.ends_with('0') {
+        speed_label.pop();
+    }
+    let train_label = if trip.is_some() {
+        format!(" · Tren: {speed_label}x · +/- velocidad")
+    } else {
+        String::new()
+    };
     frame.render_widget(
-        Paragraph::new(format!("{footer} · m: {audio_label}")),
-        sections[3],
+        Paragraph::new(format!("{footer} · m: {audio_label}{train_label}")),
+        sections[footer_index],
     );
 }
 
