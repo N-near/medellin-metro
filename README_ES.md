@@ -19,7 +19,9 @@ Los datos de la red y el orden de las líneas están en `data/metro.toml`.
 
 Ejecuta `cargo run` o `cargo run -- tui` para abrir la interfaz de terminal. Usa `Tab` o `←/→` para cambiar entre los paneles de origen y destino, `↑/↓` para elegir estación y `Enter` para confirmarla. Pulsa `q` o `Esc` para salir. Los comandos CLI `list`, `line` y `route` siguen disponibles.
 
-Cuando se muestre una ruta, pulsa `Space` o `Enter` para iniciar el modo viaje. Usa `Space` o `n` para avanzar una estación, `t` para alternar el avance automático (un segundo real por segundo simulado), `R` para reiniciar y `q` para elegir otro destino desde la estación actual. `Esc` sale de la TUI. La vista muestra estación actual y siguiente, línea activa, estado, tiempo restante, posición y visitas a la estación.
+Cuando se muestre una ruta, pulsa `Space` o `Enter` para iniciar el modo viaje. Cada tramo dura 120 segundos y la parada en cada estación que no sea destino dura 30 segundos. Con avance automático (`t`), el tiempo real descuenta el temporizador actual. En modo manual (`Space` o `n`), una pulsación completa la parada actual y la siguiente completa el tramo de viaje. Pulsa `R` para reiniciar y `q` para elegir otro destino desde la estación actual. `Esc` sale de la TUI. La vista muestra estación actual y siguiente, línea activa, estado, tiempo restante, posición y visitas a la estación.
+
+Los avisos se reproducen en secuencia desde `assets/audios/`: cerca del 80 % del tramo se anuncia la próxima estación y, si corresponde, las rutas integradas; al llegar suena la apertura de puertas y comienza la parada de 30 segundos. Al reanudar el viaje suena el cierre de puertas, y al llegar al destino final se reproduce el aviso de llegada. Pulsa `m` para alternar el audio. Se usa el primer reproductor disponible entre `mpv`, `pw-play`, `paplay` y `aplay`; si no hay ninguno instalado, la TUI sigue funcionando en silencio.
 
 ## Desarrollo
 

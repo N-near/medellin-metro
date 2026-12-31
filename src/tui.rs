@@ -1,5 +1,6 @@
 //! Interactive terminal interface and terminal-independent selection state.
 
+use crate::audio::{AudioPlayer, AudioSequence};
 use crate::model::{Network, Route};
 use crate::trip::{Trip, TripStatus};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -215,9 +216,21 @@ fn run_loop(network: &Network) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut state = TuiState::new(network.stations.len());
     let mut trip: Option<Trip> = None;
+    let mut audio_enabled = true;
+    let mut audio_sequence = AudioSequence::new();
+    let mut audio_player = AudioPlayer::default();
     let mut auto_elapsed = std::time::Instant::now();
     loop {
-        terminal.draw(|frame| draw(frame, network, &state, trip.as_ref()))?;
+        if let Some(active) = trip.as_ref() {
+            let cues = audio_sequence.update(active);
+            if audio_enabled {
+                audio_player.enqueue(cues);
+            }
+        }
+        if audio_enabled {
+            audio_player.pump();
+        }
+        terminal.draw(|frame| draw(frame, network, &state, trip.as_ref(), audio_enabled))?;
         if trip
             .as_ref()
             .is_some_and(|trip| trip.auto && trip.status() != TripStatus::Arrived)
@@ -237,6 +250,12 @@ fn run_loop(network: &Network) -> io::Result<()> {
                             KeyCode::Char('t') => {
                                 if let Some(active) = trip.as_mut() {
                                     active.auto = false;
+                                }
+                            }
+                            KeyCode::Char('m') => {
+                                audio_enabled = !audio_enabled;
+                                if !audio_enabled {
+                                    audio_player.stop();
                                 }
                             }
                             KeyCode::Char('r' | 'R') => {
@@ -282,6 +301,13 @@ fn run_loop(network: &Network) -> io::Result<()> {
                     if let Some(active) = trip.as_mut() {
                         active.restart();
                     }
+                    audio_sequence = AudioSequence::new();
+                }
+                KeyCode::Char('m') => {
+                    audio_enabled = !audio_enabled;
+                    if !audio_enabled {
+                        audio_player.stop();
+                    }
                 }
                 KeyCode::Char('t') if trip.is_some() => {
                     if let Some(active) = trip.as_mut() {
@@ -300,6 +326,7 @@ fn run_loop(network: &Network) -> io::Result<()> {
                 KeyCode::Enter if trip.is_none() => {
                     if let Some(route) = state.route() {
                         trip = Some(Trip::start(route));
+                        audio_sequence = AudioSequence::new();
                     } else {
                         state.confirm_selection(network);
                     }
@@ -307,6 +334,7 @@ fn run_loop(network: &Network) -> io::Result<()> {
                 KeyCode::Char(' ') if trip.is_none() => {
                     if let Some(route) = state.route() {
                         trip = Some(Trip::start(route));
+                        audio_sequence = AudioSequence::new();
                     }
                 }
                 _ => {}
@@ -317,7 +345,13 @@ fn run_loop(network: &Network) -> io::Result<()> {
 }
 
 /// Draws the application title, selectors, route, and keyboard status.
-fn draw(frame: &mut Frame<'_>, network: &Network, state: &TuiState, trip: Option<&Trip>) {
+fn draw(
+    frame: &mut Frame<'_>,
+    network: &Network,
+    state: &TuiState,
+    trip: Option<&Trip>,
+    audio_enabled: bool,
+) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -370,7 +404,15 @@ fn draw(frame: &mut Frame<'_>, network: &Network, state: &TuiState, trip: Option
     let footer = trip_status.as_deref().or_else(|| state.status()).unwrap_or(
         "Tab o ←/→: cambiar panel · ↑/↓: mover · Enter: confirmar/iniciar · q/Esc: salir",
     );
-    frame.render_widget(Paragraph::new(footer), sections[3]);
+    let audio_label = if audio_enabled {
+        "Audio: activado"
+    } else {
+        "Audio: silenciado"
+    };
+    frame.render_widget(
+        Paragraph::new(format!("{footer} · m: {audio_label}")),
+        sections[3],
+    );
 }
 
 /// Draws the passenger's current station, trip state, and remaining time.
@@ -385,7 +427,12 @@ fn draw_trip(frame: &mut Frame<'_>, trip: &Trip, area: ratatui::layout::Rect) {
     let current = trip.current_station().unwrap_or("—");
     let next = trip.next_station().unwrap_or("—");
     let line = trip.active_line().map_or("—", |line| line.label());
-    let content = format!("Actual: {current} · Siguiente: {next}\nLínea: {line} · Estado: {status} · Restante: {} min\nEstación {position}/{total} · Visitas aquí: {}\nSpace/n: avanzar · t: auto · R: reiniciar · q: selector · Esc: salir", trip.remaining_minutes(), trip.visits(current));
+    let phase_remaining = if matches!(trip.status(), TripStatus::Dwelling | TripStatus::Transfer) {
+        format!(" · Parada: {} s", trip.dwell_remaining())
+    } else {
+        String::new()
+    };
+    let content = format!("Actual: {current} · Siguiente: {next}\nLínea: {line} · Estado: {status}{phase_remaining} · Restante: {} min\nEstación {position}/{total} · Visitas aquí: {}\nSpace/n: avanzar · t: auto · R: reiniciar · q: selector · Esc: salir", trip.remaining_minutes(), trip.visits(current));
     frame.render_widget(
         Paragraph::new(content)
             .block(Block::default().title("Viaje").borders(Borders::ALL))

@@ -19,7 +19,9 @@ The network data and line order are stored in `data/metro.toml`.
 
 Run `cargo run` or `cargo run -- tui` to open the terminal interface. Use `Tab` or `←/→` to switch between the origin and destination panels, `↑/↓` to choose a station, and `Enter` to confirm it. Press `q` or `Esc` to exit. The `list`, `line`, and `route` CLI commands remain available.
 
-When a route is displayed, press `Space` or `Enter` to start passenger trip mode. Press `Space` or `n` to advance one station, `t` to toggle automatic advancement (one real second per simulated second), `R` to restart, and `q` to choose a new destination from the current station. `Esc` exits the TUI. The trip view shows the current and next stations, active line, status, remaining time, position, and station visits.
+When a route is displayed, press `Space` or `Enter` to start passenger trip mode. Segments take 120 seconds and each non-final station stop takes 30 seconds. With automatic advancement (`t`), real elapsed seconds advance the current timer. With manual advancement (`Space` or `n`), the first press completes the current station stop and the next completes the travel segment. Press `R` to restart, and `q` to choose a new destination from the current station. `Esc` exits the TUI. The trip view shows the current and next stations, active line, status, remaining time, position, and station visits.
+
+Trip announcements play in sequence from `assets/audios/`: at about 80% of a segment, the next station is announced, followed by integrated-route information when available; on arrival the doors-open announcement plays, then the 30-second stop begins. Doors-close plays when travel resumes, and the destination announcement plays on arrival at the final station. Press `m` to toggle audio. Playback uses the first available player among `mpv`, `pw-play`, `paplay`, and `aplay`; if none is installed, the TUI continues silently.
 
 ## Development
 
