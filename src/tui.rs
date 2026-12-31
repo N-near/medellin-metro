@@ -1,6 +1,7 @@
 //! Interactive terminal interface and terminal-independent selection state.
 
 use crate::model::{Network, Route};
+use crate::trip::{Trip, TripStatus};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -175,6 +176,19 @@ impl TuiState {
             }
         }
     }
+
+    /// Sets the current station as the next origin and returns focus to destination selection.
+    fn select_next_destination(&mut self, network: &Network, station: &str) {
+        if let Ok(index) = network.find_station(station) {
+            self.origin = Some(index);
+            self.origin_cursor = index;
+            self.destination = None;
+            self.destination_cursor = index;
+            self.focus = PanelFocus::Destination;
+            self.route = None;
+            self.status = Some(format!("Origen: {station}. Selecciona un nuevo destino"));
+        }
+    }
 }
 
 /// Enters the alternate screen, runs the interactive selector, and restores the terminal.
@@ -200,18 +214,101 @@ pub fn run(network: &Network) -> io::Result<()> {
 fn run_loop(network: &Network) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut state = TuiState::new(network.stations.len());
+    let mut trip: Option<Trip> = None;
+    let mut auto_elapsed = std::time::Instant::now();
     loop {
-        terminal.draw(|frame| draw(frame, network, &state))?;
+        terminal.draw(|frame| draw(frame, network, &state, trip.as_ref()))?;
+        if trip
+            .as_ref()
+            .is_some_and(|trip| trip.auto && trip.status() != TripStatus::Arrived)
+        {
+            if event::poll(std::time::Duration::from_millis(100))? {
+                if let Event::Key(key) = event::read()? {
+                    if key.kind == KeyEventKind::Press {
+                        match key.code {
+                            KeyCode::Esc => break,
+                            KeyCode::Char('q') => {
+                                if let Some(active) = trip.take() {
+                                    if let Some(station) = active.current_station() {
+                                        state.select_next_destination(network, station);
+                                    }
+                                }
+                            }
+                            KeyCode::Char('t') => {
+                                if let Some(active) = trip.as_mut() {
+                                    active.auto = false;
+                                }
+                            }
+                            KeyCode::Char('r' | 'R') => {
+                                if let Some(active) = trip.as_mut() {
+                                    active.restart();
+                                }
+                            }
+                            KeyCode::Char('n') | KeyCode::Char(' ') => {
+                                if let Some(active) = trip.as_mut() {
+                                    active.advance_manual();
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            let now = std::time::Instant::now();
+            let seconds = now.duration_since(auto_elapsed).as_secs() as u32;
+            if seconds > 0 {
+                if let Some(active) = trip.as_mut() {
+                    active.tick(seconds);
+                }
+                auto_elapsed += std::time::Duration::from_secs(seconds as u64);
+            }
+            continue;
+        }
         if let Event::Key(key) = event::read()? {
             if key.kind != KeyEventKind::Press {
                 continue;
             }
             match key.code {
-                KeyCode::Char('q') | KeyCode::Esc => break,
+                KeyCode::Esc => break,
+                KeyCode::Char('q') if trip.is_some() => {
+                    if let Some(active) = trip.take() {
+                        if let Some(station) = active.current_station() {
+                            state.select_next_destination(network, station);
+                        }
+                    }
+                }
+                KeyCode::Char('q') => break,
+                KeyCode::Char('r' | 'R') if trip.is_some() => {
+                    if let Some(active) = trip.as_mut() {
+                        active.restart();
+                    }
+                }
+                KeyCode::Char('t') if trip.is_some() => {
+                    if let Some(active) = trip.as_mut() {
+                        active.auto = !active.auto;
+                    }
+                    auto_elapsed = std::time::Instant::now();
+                }
+                KeyCode::Char('n') | KeyCode::Char(' ') if trip.is_some() => {
+                    if let Some(active) = trip.as_mut() {
+                        active.advance_manual();
+                    }
+                }
                 KeyCode::Tab | KeyCode::Left | KeyCode::Right => state.toggle_focus(),
                 KeyCode::Up => state.move_selection(-1),
                 KeyCode::Down => state.move_selection(1),
-                KeyCode::Enter => state.confirm_selection(network),
+                KeyCode::Enter if trip.is_none() => {
+                    if let Some(route) = state.route() {
+                        trip = Some(Trip::start(route));
+                    } else {
+                        state.confirm_selection(network);
+                    }
+                }
+                KeyCode::Char(' ') if trip.is_none() => {
+                    if let Some(route) = state.route() {
+                        trip = Some(Trip::start(route));
+                    }
+                }
                 _ => {}
             }
         }
@@ -220,7 +317,7 @@ fn run_loop(network: &Network) -> io::Result<()> {
 }
 
 /// Draws the application title, selectors, route, and keyboard status.
-fn draw(frame: &mut Frame<'_>, network: &Network, state: &TuiState) {
+fn draw(frame: &mut Frame<'_>, network: &Network, state: &TuiState, trip: Option<&Trip>) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -259,12 +356,42 @@ fn draw(frame: &mut Frame<'_>, network: &Network, state: &TuiState) {
         "Destino",
         selector_chunks[1],
     );
-    draw_route(frame, network, state, sections[2]);
+    if let Some(trip) = trip {
+        draw_trip(frame, trip, sections[2]);
+    } else {
+        draw_route(frame, network, state, sections[2]);
+    }
 
-    let footer = state
-        .status()
-        .unwrap_or("Tab o ←/→: cambiar panel · ↑/↓: mover · Enter: confirmar · q/Esc: salir");
+    let trip_status = trip.and_then(|active| {
+        active
+            .next_station()
+            .map(|name| format!("Próxima estación: {name}"))
+    });
+    let footer = trip_status.as_deref().or_else(|| state.status()).unwrap_or(
+        "Tab o ←/→: cambiar panel · ↑/↓: mover · Enter: confirmar/iniciar · q/Esc: salir",
+    );
     frame.render_widget(Paragraph::new(footer), sections[3]);
+}
+
+/// Draws the passenger's current station, trip state, and remaining time.
+fn draw_trip(frame: &mut Frame<'_>, trip: &Trip, area: ratatui::layout::Rect) {
+    let (position, total) = trip.station_position();
+    let status = match trip.status() {
+        TripStatus::Running => "En viaje",
+        TripStatus::Dwelling => "En estación",
+        TripStatus::Transfer => "Transbordo",
+        TripStatus::Arrived => "Llegó",
+    };
+    let current = trip.current_station().unwrap_or("—");
+    let next = trip.next_station().unwrap_or("—");
+    let line = trip.active_line().map_or("—", |line| line.label());
+    let content = format!("Actual: {current} · Siguiente: {next}\nLínea: {line} · Estado: {status} · Restante: {} min\nEstación {position}/{total} · Visitas aquí: {}\nSpace/n: avanzar · t: auto · R: reiniciar · q: selector · Esc: salir", trip.remaining_minutes(), trip.visits(current));
+    frame.render_widget(
+        Paragraph::new(content)
+            .block(Block::default().title("Viaje").borders(Borders::ALL))
+            .wrap(Wrap { trim: true }),
+        area,
+    );
 }
 
 /// Draws one station selector and its current cursor and confirmed endpoint.

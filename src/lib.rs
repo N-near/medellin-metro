@@ -2,4 +2,5 @@
 
 pub mod model;
 pub mod network;
+pub mod trip;
 pub mod tui;

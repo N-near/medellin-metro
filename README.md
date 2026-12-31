@@ -19,6 +19,8 @@ The network data and line order are stored in `data/metro.toml`.
 
 Run `cargo run` or `cargo run -- tui` to open the terminal interface. Use `Tab` or `←/→` to switch between the origin and destination panels, `↑/↓` to choose a station, and `Enter` to confirm it. Press `q` or `Esc` to exit. The `list`, `line`, and `route` CLI commands remain available.
 
+When a route is displayed, press `Space` or `Enter` to start passenger trip mode. Press `Space` or `n` to advance one station, `t` to toggle automatic advancement (one real second per simulated second), `R` to restart, and `q` to choose a new destination from the current station. `Esc` exits the TUI. The trip view shows the current and next stations, active line, status, remaining time, position, and station visits.
+
 ## Development
 
 ```text
