@@ -3,5 +3,6 @@
 pub mod audio;
 pub mod model;
 pub mod network;
+pub mod train;
 pub mod trip;
 pub mod tui;

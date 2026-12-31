@@ -1,6 +1,6 @@
 # medellin-metro
 
-![medellin-metro TUI](assets/tui.png)
+![medellin-metro TUI](assets/tui2.png)
 
 Una pequeña herramienta en Rust para el Metro de Medellín — interfaz de terminal (TUI) y CLI para consultar estaciones y planear rutas en las líneas A y B. Las estaciones adyacentes de cada línea se conectan en ambos sentidos, con un peso estimado de dos minutos por tramo.
 
