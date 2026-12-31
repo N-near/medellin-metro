@@ -1,6 +1,23 @@
-# medellin-metro
+```text
+ ██████   ██████           █████                                                       █████          ████  ████   ███            
+░░██████ ██████           ░░███                                                       ░░███          ░░███ ░░███  ░░░             
+ ░███░█████░███   ██████  ███████   ████████   ██████     █████████████    ██████   ███████   ██████  ░███  ░███  ████  ████████  
+ ░███░░███ ░███  ███░░███░░░███░   ░░███░░███ ███░░███   ░░███░░███░░███  ███░░███ ███░░███  ███░░███ ░███  ░███ ░░███ ░░███░░███ 
+ ░███ ░░░  ░███ ░███████   ░███     ░███ ░░░ ░███ ░███    ░███ ░███ ░███ ░███████ ░███ ░███ ░███████  ░███  ░███  ░███  ░███ ░███ 
+ ░███      ░███ ░███░░░    ░███ ███ ░███     ░███ ░███    ░███ ░███ ░███ ░███░░░  ░███ ░███ ░███░░░   ░███  ░███  ░███  ░███ ░███ 
+ █████     █████░░██████   ░░█████  █████    ░░██████     █████░███ █████░░██████ ░░████████░░██████  █████ █████ █████ ████ █████
+░░░░░     ░░░░░  ░░░░░░     ░░░░░  ░░░░░      ░░░░░░     ░░░░░ ░░░ ░░░░░  ░░░░░░   ░░░░░░░░  ░░░░░░  ░░░░░ ░░░░░ ░░░░░ ░░░░ ░░░░░ 
+                                                                                                                                  
+                                                                                                                                  
+                                                                                                                                  
+``` 
 
-![medellin-metro TUI](assets/tui2.png)
+
+<p align="center">
+  <img src="assets/tui2.png" alt="medellin-metro TUI" width="720">
+</p>
+
+
 
 Una pequeña herramienta en Rust para el Metro de Medellín — interfaz de terminal (TUI) y CLI para consultar estaciones y planear rutas en las líneas A y B. Las estaciones adyacentes de cada línea se conectan en ambos sentidos, con un peso estimado de dos minutos por tramo.
 
